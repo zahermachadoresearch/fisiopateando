@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador: Triángulo de Admirand-Small</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --secondary: #e74c3c;
+            --safe-zone: #27ae60;
+            --bg: #f8f9fa;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--primary);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            max-width: 800px;
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 30px;
+            justify-content: center;
+        }
+        .controls {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .control-group {
+            background: #f1f2f6;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        .control-group label {
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+        }
+        input[type="range"] {
+            width: 100%;
+            margin-top: 10px;
+        }
+        .canvas-container {
+            position: relative;
+            width: 400px;
+            height: 400px;
+        }
+        canvas {
+            background: white;
+            border-radius: 8px;
+        }
+        .status-box {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 1.2em;
+            transition: all 0.3s ease;
+        }
+        .status-safe {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status-danger {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Simulador de Composición Biliar</h2>
+    <p>Ajusta los valores para visualizar la saturación de la bilis basada en el modelo de Admirand y Small.</p>
+
+    <div class="container">
+        <div class="controls">
+            <div class="control-group">
+                <label>Ácidos Biliares: <span id="valAci">70.0</span>%</label>
+                <input type="range" id="aci" min="0" max="100" value="70" step="0.1">
+            </div>
+            <div class="control-group">
+                <label>Lecitina: <span id="valLec">25.0</span>%</label>
+                <input type="range" id="lec" min="0" max="100" value="25" step="0.1">
+            </div>
+            <div class="control-group">
+                <label>Colesterol: <span id="valCol">5.0</span>%</label>
+                <input type="range" id="col" min="0" max="100" value="5" step="0.1">
+            </div>
+            
+            <div id="statusBox" class="status-box status-safe">
+                Estado: Fase Micelar (Bilis Normal)
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="ternaryCanvas" width="400" height="400"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('ternaryCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height - 40; // Margen para textos
+        const margin = 40;
+        
+        // Vértices del triángulo (Equilátero)
+        const A_x = margin; // Ácidos biliares (Izquierda)
+        const A_y = height;
+        
+        const L_x = width - margin; // Lecitina (Derecha)
+        const L_y = height;
+        
+        const C_x = width / 2; // Colesterol (Arriba)
+        const C_y = margin;
+
+        const base_width = L_x - A_x;
+        const h_triangle = A_y - C_y;
+
+        // Elementos del DOM
+        const inputAci = document.getElementById('aci');
+        const inputLec = document.getElementById('lec');
+        const inputCol = document.getElementById('col');
+        
+        const valAci = document.getElementById('valAci');
+        const valLec = document.getElementById('valLec');
+        const valCol = document.getElementById('valCol');
+        const statusBox = document.getElementById('statusBox');
+
+        // Aproximación del límite de solubilidad máxima de colesterol (Fase Micelar)
+        // Usamos una curva simple basada en el gráfico clásico
+        function isMicellarPhase(col, aci, lec) {
+            // El límite es aproximadamente 10% de colesterol en proporciones óptimas
+            // Simplificación matemática de la curva para el simulador:
+            let maxColesterol = 5 + (lec * 0.2); 
+            if (lec > 30) maxColesterol -= (lec - 30) * 0.3; 
+            return col <= maxColesterol && aci >= 50;
+        }
+
+        // Convertir coordenadas baricéntricas (porcentajes) a cartesianas (x, y)
+        function getCartesian(col, aci, lec) {
+            let c = col / 100;
+            let a = aci / 100;
+            let l = lec / 100;
+            
+            let x = A_x * a + L_x * l + C_x * c;
+            let y = A_y * a + L_y * l + C_y * c;
+            
+            return {x, y};
+        }
+
+        function drawTriangle() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Dibujar triángulo principal
+            ctx.beginPath();
+            ctx.moveTo(A_x, A_y);
+            ctx.lineTo(L_x, L_y);
+            ctx.lineTo(C_x, C_y);
+            ctx.closePath();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#2c3e50';
+            ctx.stroke();
+
+            // Rellenar zona micelar (Aproximación visual)
+            ctx.beginPath();
+            let p1 = getCartesian(5, 95, 0);
+            let p2 = getCartesian(10, 70, 20);
+            let p3 = getCartesian(5, 55, 40);
+            let p4 = getCartesian(0, 60, 40);
+            let p5 = getCartesian(0, 100, 0);
+            
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.lineTo(p3.x, p3.y);
+            ctx.lineTo(p4.x, p4.y);
+            ctx.lineTo(p5.x, p5.y);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(39, 174, 96, 0.2)'; // Verde transparente
+            ctx.fill();
+
+            // Textos de los vértices
+            ctx.font = '14px Arial';
+            ctx.fillStyle = '#000';
+            ctx.textAlign = 'center';
+            ctx.fillText('Ácidos Biliares (100%)', A_x, A_y + 25);
+            ctx.fillText('Lecitina (100%)', L_x, L_y + 25);
+            ctx.fillText('Colesterol (100%)', C_x, C_y - 15);
+            
+            // Etiqueta de la zona
+            ctx.font = '12px Arial';
+            ctx.fillStyle = '#27ae60';
+            ctx.fillText('Fase Micelar', A_x + 100, A_y - 10);
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillText('Bilis Litogénica', C_x, C_y + 150);
+        }
+
+        function drawPoint(x, y, isSafe) {
+            ctx.beginPath();
+            ctx.arc(x, y, 6, 0, 2 * Math.PI);
+            ctx.fillStyle = isSafe ? '#27ae60' : '#e74c3c';
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function updateSimulation(changedInput) {
+            let col = parseFloat(inputCol.value);
+            let aci = parseFloat(inputAci.value);
+            let lec = parseFloat(inputLec.value);
+
+            // Normalización: Asegurar que siempre sumen 100%
+            let sum = col + aci + lec;
+            if(sum !== 100) {
+                col = (col / sum) * 100;
+                aci = (aci / sum) * 100;
+                lec = (lec / sum) * 100;
+            }
+
+            // Actualizar textos
+            valCol.innerText = col.toFixed(1);
+            valAci.innerText = aci.toFixed(1);
+            valLec.innerText = lec.toFixed(1);
+
+            // Diagnóstico
+            let safe = isMicellarPhase(col, aci, lec);
+            if(safe) {
+                statusBox.className = 'status-box status-safe';
+                statusBox.innerText = 'Estado: Fase Micelar (Líquida)';
+            } else {
+                statusBox.className = 'status-box status-danger';
+                statusBox.innerText = 'Estado: Bilis Litogénica (Riesgo de cálculos)';
+            }
+
+            // Renderizar
+            drawTriangle();
+            let coords = getCartesian(col, aci, lec);
+            drawPoint(coords.x, coords.y, safe);
+        }
+
+        // Event Listeners
+        [inputAci, inputLec, inputCol].forEach(input => {
+            input.addEventListener('input', (e) => updateSimulation(e.target));
+        });
+
+        // Inicializar
+        updateSimulation();
+    </script>
+</body>
+</html>
